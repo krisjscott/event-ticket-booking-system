@@ -98,3 +98,64 @@ class EventResponse(BaseModel):
     @field_serializer("ticket_price")
     def serialize_ticket_price(self, value: Decimal) -> float:
         return float(Decimal(value).quantize(Decimal("0.01")))
+
+
+class EventUpdateRequest(BaseModel):
+    code: str | None = Field(default=None, min_length=1, max_length=32)
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    venue: str | None = Field(default=None, min_length=1, max_length=200)
+    category: EventCategory | None = None
+    date_time: datetime | None = Field(default=None, alias="dateTime")
+    ticket_price: Decimal | None = Field(default=None, alias="ticketPrice")
+    seats_available: StrictInt | None = Field(default=None, alias="seatsAvailable", ge=0)
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    @field_validator("code")
+    @classmethod
+    def clean_optional_code(cls, raw_code: str | None) -> str | None:
+        if raw_code is None:
+            return None
+        clean_value = normalize_non_empty_text(raw_code, "Event code").upper()
+        if len(clean_value) > 32:
+            raise ValueError("Event code must be at most 32 characters.")
+        return clean_value
+
+    @field_validator("name")
+    @classmethod
+    def clean_optional_name(cls, raw_name: str | None) -> str | None:
+        if raw_name is None:
+            return None
+        return normalize_non_empty_text(raw_name, "Event name")
+
+    @field_validator("venue")
+    @classmethod
+    def clean_optional_venue(cls, raw_venue: str | None) -> str | None:
+        if raw_venue is None:
+            return None
+        return normalize_non_empty_text(raw_venue, "Venue")
+
+    @field_validator("category", mode="before")
+    @classmethod
+    def lowercase_optional_category(cls, raw_category: Any) -> Any:
+        if isinstance(raw_category, str):
+            return raw_category.strip().lower()
+        return raw_category
+
+    @field_validator("date_time")
+    @classmethod
+    def normalize_optional_date_time(cls, raw_date_time: datetime | None) -> datetime | None:
+        if raw_date_time is None:
+            return None
+        return ensure_utc(raw_date_time)
+
+    @field_validator("ticket_price", mode="before")
+    @classmethod
+    def validate_optional_ticket_price(cls, raw_price: Any) -> Decimal | None:
+        if raw_price is None:
+            return None
+        return parse_decimal_price(raw_price)
+
+
+class AddSeatsRequest(BaseModel):
+    seats: StrictInt = Field(ge=1)

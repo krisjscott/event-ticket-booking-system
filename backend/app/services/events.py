@@ -1,13 +1,13 @@
 from dataclasses import dataclass
 from datetime import datetime, time, timezone
 from decimal import Decimal, InvalidOperation
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.errors import BadRequestError, ConflictError
+from app.errors import BadRequestError, ConflictError, NotFoundError
 from app.models.event import Event, ensure_utc
-from app.schemas.event import EventCreateRequest
+from app.schemas.event import AddSeatsRequest, EventCreateRequest, EventUpdateRequest
 
 
 @dataclass
@@ -55,6 +55,16 @@ def parse_search_price(raw_value: str, parameter_name: str) -> Decimal:
             message=f"Price filter '{parameter_name}' must be zero or greater.",
         )
     return amount.quantize(Decimal("0.01"))
+
+
+def get_event_or_404(session: Session, event_id: int) -> Event:
+    event = session.get(Event, event_id)
+    if event is None:
+        raise NotFoundError(
+            code="EVENT_NOT_FOUND",
+            message=f"Event with id {event_id} was not found.",
+        )
+    return event
 
 
 def ensure_unique_event_code(session: Session, event_code: str, exclude_event_id: int | None = None) -> None:
@@ -162,3 +172,75 @@ def search_upcoming_events(session: Session, filters: EventSearchFilters) -> lis
 
     query = query.order_by(Event.starts_at.asc(), Event.id.asc())
     return list(session.scalars(query).all())
+
+
+def update_event(session: Session, event_id: int, request_data: EventUpdateRequest) -> Event:
+    event = get_event_or_404(session=session, event_id=event_id)
+
+    if request_data.code is not None:
+        ensure_unique_event_code(session=session, event_code=request_data.code, exclude_event_id=event.id)
+        event.code = request_data.code
+
+    if request_data.name is not None:
+        event.name = request_data.name
+
+    if request_data.venue is not None:
+        event.venue = request_data.venue
+
+    if request_data.category is not None:
+        event.category = request_data.category.value
+
+    if request_data.date_time is not None:
+        event.starts_at = request_data.date_time
+
+    if request_data.ticket_price is not None:
+        event.ticket_price = request_data.ticket_price
+
+    if request_data.seats_available is not None:
+        seat_difference = request_data.seats_available - event.seats_available
+        event.seats_available = request_data.seats_available
+        event.seats_total = max(request_data.seats_available, event.seats_total + seat_difference)
+
+    try:
+        session.commit()
+    except IntegrityError as error:
+        session.rollback()
+        raise ConflictError(
+            code="DUPLICATE_EVENT_CODE",
+            message="An event with that code already exists.",
+        ) from error
+
+    session.refresh(event)
+    return event
+
+
+def add_seats_to_event(session: Session, event_id: int, request_data: AddSeatsRequest) -> Event:
+    get_event_or_404(session=session, event_id=event_id)
+    now = datetime.now(timezone.utc)
+    statement = (
+        update(Event)
+        .where(Event.id == event_id)
+        .values(
+            seats_available=Event.seats_available + request_data.seats,
+            seats_total=Event.seats_total + request_data.seats,
+            updated_at=now,
+        )
+    )
+    session.execute(statement)
+    session.commit()
+    updated_event = get_event_or_404(session=session, event_id=event_id)
+    session.refresh(updated_event)
+    return updated_event
+
+
+def delete_event(session: Session, event_id: int) -> None:
+    event = get_event_or_404(session=session, event_id=event_id)
+    session.delete(event)
+    try:
+        session.commit()
+    except IntegrityError as error:
+        session.rollback()
+        raise ConflictError(
+            code="EVENT_HAS_BOOKINGS",
+            message="Cannot delete an event that has existing bookings.",
+        ) from error

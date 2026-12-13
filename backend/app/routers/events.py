@@ -1,16 +1,19 @@
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.user import User
-from app.schemas.event import EventCreateRequest, EventResponse
+from app.schemas.event import AddSeatsRequest, EventCreateRequest, EventResponse, EventUpdateRequest
 from app.security import require_admin
 from app.services.events import (
     EventSearchFilters,
+    add_seats_to_event,
     create_event,
+    delete_event,
     list_all_events_for_admin,
     list_upcoming_events,
     search_upcoming_events,
+    update_event,
 )
 
 router = APIRouter(prefix="/api/events", tags=["events"])
@@ -63,3 +66,35 @@ def create_event_endpoint(
 ) -> EventResponse:
     created_event = create_event(session=session, request_data=request_data)
     return EventResponse.model_validate(created_event)
+
+
+@router.put("/{event_id}", response_model=EventResponse)
+def update_event_endpoint(
+    event_id: int,
+    request_data: EventUpdateRequest,
+    session: Session = Depends(get_db),
+    _admin_user: User = Depends(require_admin),
+) -> EventResponse:
+    updated_event = update_event(session=session, event_id=event_id, request_data=request_data)
+    return EventResponse.model_validate(updated_event)
+
+
+@router.delete("/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_event_endpoint(
+    event_id: int,
+    session: Session = Depends(get_db),
+    _admin_user: User = Depends(require_admin),
+) -> Response:
+    delete_event(session=session, event_id=event_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{event_id}/add-seats", response_model=EventResponse)
+def add_seats_endpoint(
+    event_id: int,
+    request_data: AddSeatsRequest,
+    session: Session = Depends(get_db),
+    _admin_user: User = Depends(require_admin),
+) -> EventResponse:
+    updated_event = add_seats_to_event(session=session, event_id=event_id, request_data=request_data)
+    return EventResponse.model_validate(updated_event)
