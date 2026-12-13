@@ -64,3 +64,14 @@ def book_tickets(
     session.expire(event)
     session.refresh(new_booking)
     return new_booking
+
+
+def list_bookings_for_user(session: Session, user_id: int) -> list[Booking]:
+    from sqlalchemy import select
+
+    query = (
+        select(Booking)
+        .where(Booking.user_id == user_id)
+        .order_by(Booking.booked_at.desc(), Booking.id.desc())
+    )
+    return list(session.scalars(query).all())

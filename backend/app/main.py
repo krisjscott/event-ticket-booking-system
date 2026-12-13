@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.errors import register_error_handlers
 from app.routers.auth import router as auth_router
+from app.routers.bookings import router as bookings_router
 from app.routers.events import router as events_router
 
 
@@ -22,6 +23,7 @@ def create_app() -> FastAPI:
     register_error_handlers(application)
     application.include_router(auth_router)
     application.include_router(events_router)
+    application.include_router(bookings_router)
 
     @application.get("/api/health")
     def get_health() -> dict[str, str]:
