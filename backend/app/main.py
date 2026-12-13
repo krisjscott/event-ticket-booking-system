@@ -1,0 +1,29 @@
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.config import get_settings
+from app.errors import register_error_handlers
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    application = FastAPI(title="Event Ticket Booking System API", version="1.0.0")
+
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origin_list,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    register_error_handlers(application)
+
+    @application.get("/api/health")
+    def get_health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    return application
+
+
+app = create_app()
