@@ -3,8 +3,10 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.user import User
+from app.schemas.booking import BookTicketsRequest, BookingResponse
 from app.schemas.event import AddSeatsRequest, EventCreateRequest, EventResponse, EventUpdateRequest
-from app.security import require_admin
+from app.security import get_current_user, require_admin
+from app.services.bookings import book_tickets
 from app.services.events import (
     EventSearchFilters,
     add_seats_to_event,
@@ -98,3 +100,19 @@ def add_seats_endpoint(
 ) -> EventResponse:
     updated_event = add_seats_to_event(session=session, event_id=event_id, request_data=request_data)
     return EventResponse.model_validate(updated_event)
+
+
+@router.post("/{event_id}/book", response_model=BookingResponse, status_code=status.HTTP_201_CREATED)
+def book_tickets_endpoint(
+    event_id: int,
+    request_data: BookTicketsRequest,
+    session: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> BookingResponse:
+    created_booking = book_tickets(
+        session=session,
+        current_user=current_user,
+        event_id=event_id,
+        request_data=request_data,
+    )
+    return BookingResponse.model_validate(created_booking)
