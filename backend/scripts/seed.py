@@ -26,6 +26,11 @@ def ensure_user(session: Session, name: str, email: str, password: str, role: st
     return user
 
 
+def build_future_utc(base_date: datetime, days_offset: int, utc_hour: int, utc_minute: int = 0) -> datetime:
+    target = base_date + timedelta(days=days_offset)
+    return target.replace(hour=utc_hour, minute=utc_minute, second=0, microsecond=0)
+
+
 def seed_database(session: Session) -> None:
     ensure_user(
         session=session,
@@ -42,14 +47,14 @@ def seed_database(session: Session) -> None:
         role=UserRole.USER.value,
     )
 
-    now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    today_utc = datetime.now(timezone.utc)
     seed_events = [
         {
             "code": "CON-101",
             "name": "AR Rahman Symphony Live",
             "venue": "Jio World Garden, Mumbai",
             "category": EventCategory.CONCERT.value,
-            "starts_at": now + timedelta(days=4, hours=19),
+            "starts_at": build_future_utc(today_utc, 4, 14, 0),
             "ticket_price": Decimal("2499.00"),
             "seats_available": 140,
             "seats_total": 200,
@@ -59,7 +64,7 @@ def seed_database(session: Session) -> None:
             "name": "India Cloud & Python Craft Summit",
             "venue": "NIMHANS Convention Centre, Bengaluru",
             "category": EventCategory.CONFERENCE.value,
-            "starts_at": now + timedelta(days=7, hours=9),
+            "starts_at": build_future_utc(today_utc, 7, 4, 0),
             "ticket_price": Decimal("1499.50"),
             "seats_available": 85,
             "seats_total": 150,
@@ -69,7 +74,7 @@ def seed_database(session: Session) -> None:
             "name": "Mumbai T20 Night Derby",
             "venue": "Wankhede Stadium, Mumbai",
             "category": EventCategory.SPORTS.value,
-            "starts_at": now + timedelta(days=10, hours=19),
+            "starts_at": build_future_utc(today_utc, 10, 14, 0),
             "ticket_price": Decimal("1250.00"),
             "seats_available": 320,
             "seats_total": 500,
@@ -79,7 +84,7 @@ def seed_database(session: Session) -> None:
             "name": "Mughal-e-Azam Broadway Musical",
             "venue": "NCPA Jamshed Bhabha Theatre, Mumbai",
             "category": EventCategory.THEATRE.value,
-            "starts_at": now + timedelta(days=12, hours=18),
+            "starts_at": build_future_utc(today_utc, 12, 13, 30),
             "ticket_price": Decimal("1800.00"),
             "seats_available": 0,
             "seats_total": 120,
@@ -89,7 +94,7 @@ def seed_database(session: Session) -> None:
             "name": "Zakir Khan Late Night Special",
             "venue": "Siri Fort Auditorium, New Delhi",
             "category": EventCategory.COMEDY.value,
-            "starts_at": now + timedelta(days=15, hours=20),
+            "starts_at": build_future_utc(today_utc, 15, 15, 0),
             "ticket_price": Decimal("899.00"),
             "seats_available": 42,
             "seats_total": 100,
@@ -99,7 +104,7 @@ def seed_database(session: Session) -> None:
             "name": "Test-Driven Architecture Workshop",
             "venue": "T-Hub Phase 2, Hyderabad",
             "category": EventCategory.WORKSHOP.value,
-            "starts_at": now + timedelta(days=18, hours=10),
+            "starts_at": build_future_utc(today_utc, 18, 5, 0),
             "ticket_price": Decimal("650.00"),
             "seats_available": 24,
             "seats_total": 30,
@@ -109,7 +114,7 @@ def seed_database(session: Session) -> None:
             "name": "Prateek Kuhad Silhouettes Tour",
             "venue": "Phoenix Marketcity Arena, Pune",
             "category": EventCategory.CONCERT.value,
-            "starts_at": now + timedelta(days=22, hours=19),
+            "starts_at": build_future_utc(today_utc, 22, 14, 0),
             "ticket_price": Decimal("1599.00"),
             "seats_available": 96,
             "seats_total": 180,
@@ -119,7 +124,7 @@ def seed_database(session: Session) -> None:
             "name": "Bengaluru Open Badminton Finals",
             "venue": "Kanteerava Indoor Stadium, Bengaluru",
             "category": EventCategory.SPORTS.value,
-            "starts_at": now + timedelta(days=27, hours=16),
+            "starts_at": build_future_utc(today_utc, 27, 11, 30),
             "ticket_price": Decimal("750.00"),
             "seats_available": 110,
             "seats_total": 160,
@@ -129,7 +134,7 @@ def seed_database(session: Session) -> None:
             "name": "Autumn Classical Jugalbandi",
             "venue": "Chowdiah Memorial Hall, Bengaluru",
             "category": EventCategory.CONCERT.value,
-            "starts_at": now - timedelta(days=6, hours=18),
+            "starts_at": build_future_utc(today_utc, -6, 13, 30),
             "ticket_price": Decimal("950.00"),
             "seats_available": 12,
             "seats_total": 120,
@@ -139,7 +144,7 @@ def seed_database(session: Session) -> None:
             "name": "Open Source Maintainers Meetup",
             "venue": "Indiranagar Social Hall, Bengaluru",
             "category": EventCategory.CONFERENCE.value,
-            "starts_at": now - timedelta(days=14, hours=11),
+            "starts_at": build_future_utc(today_utc, -14, 5, 30),
             "ticket_price": Decimal("299.00"),
             "seats_available": 0,
             "seats_total": 80,
