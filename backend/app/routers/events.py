@@ -1,11 +1,17 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.user import User
 from app.schemas.event import EventCreateRequest, EventResponse
 from app.security import require_admin
-from app.services.events import create_event, list_all_events_for_admin, list_upcoming_events
+from app.services.events import (
+    EventSearchFilters,
+    create_event,
+    list_all_events_for_admin,
+    list_upcoming_events,
+    search_upcoming_events,
+)
 
 router = APIRouter(prefix="/api/events", tags=["events"])
 
@@ -13,6 +19,30 @@ router = APIRouter(prefix="/api/events", tags=["events"])
 @router.get("", response_model=list[EventResponse])
 def list_upcoming_events_endpoint(session: Session = Depends(get_db)) -> list[EventResponse]:
     events = list_upcoming_events(session=session)
+    return [EventResponse.model_validate(item) for item in events]
+
+
+@router.get("/search", response_model=list[EventResponse])
+def search_events_endpoint(
+    name: str | None = Query(default=None),
+    venue: str | None = Query(default=None),
+    category: str | None = Query(default=None),
+    from_date: str | None = Query(default=None, alias="from"),
+    to_date: str | None = Query(default=None, alias="to"),
+    min_price: str | None = Query(default=None, alias="minPrice"),
+    max_price: str | None = Query(default=None, alias="maxPrice"),
+    session: Session = Depends(get_db),
+) -> list[EventResponse]:
+    filters = EventSearchFilters(
+        name=name,
+        venue=venue,
+        category=category,
+        from_text=from_date,
+        to_text=to_date,
+        min_price_text=min_price,
+        max_price_text=max_price,
+    )
+    events = search_upcoming_events(session=session, filters=filters)
     return [EventResponse.model_validate(item) for item in events]
 
 
