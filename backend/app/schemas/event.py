@@ -5,6 +5,9 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_serializer, 
 
 from app.models.event import EventCategory, ensure_utc
 
+MAX_TICKET_PRICE = Decimal("99999999.99")
+MAX_SEAT_CAPACITY = 1_000_000
+
 
 def normalize_non_empty_text(raw_text: str, field_label: str) -> str:
     clean_text = raw_text.strip()
@@ -25,7 +28,14 @@ def parse_decimal_price(raw_price: Any) -> Decimal:
         raise ValueError("Price must be a finite number.")
     if decimal_value < Decimal("0.00"):
         raise ValueError("Price cannot be negative.")
-    quantized_value = decimal_value.quantize(Decimal("0.01"))
+    if decimal_value > MAX_TICKET_PRICE:
+        raise ValueError(f"Price cannot exceed {MAX_TICKET_PRICE}.")
+
+    try:
+        quantized_value = decimal_value.quantize(Decimal("0.01"))
+    except InvalidOperation as error:
+        raise ValueError("Price exceeds supported decimal precision.") from error
+
     if quantized_value != decimal_value and abs(quantized_value - decimal_value) >= Decimal("0.001"):
         raise ValueError("Price can have at most 2 decimal places.")
     return quantized_value
@@ -38,7 +48,7 @@ class EventCreateRequest(BaseModel):
     category: EventCategory
     date_time: datetime = Field(alias="dateTime")
     ticket_price: Decimal = Field(alias="ticketPrice")
-    seats_available: StrictInt = Field(alias="seatsAvailable", ge=0)
+    seats_available: StrictInt = Field(alias="seatsAvailable", ge=0, le=MAX_SEAT_CAPACITY)
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -107,7 +117,12 @@ class EventUpdateRequest(BaseModel):
     category: EventCategory | None = None
     date_time: datetime | None = Field(default=None, alias="dateTime")
     ticket_price: Decimal | None = Field(default=None, alias="ticketPrice")
-    seats_available: StrictInt | None = Field(default=None, alias="seatsAvailable", ge=0)
+    seats_available: StrictInt | None = Field(
+        default=None,
+        alias="seatsAvailable",
+        ge=0,
+        le=MAX_SEAT_CAPACITY,
+    )
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -158,4 +173,4 @@ class EventUpdateRequest(BaseModel):
 
 
 class AddSeatsRequest(BaseModel):
-    seats: StrictInt = Field(ge=1)
+    seats: StrictInt = Field(ge=1, le=MAX_SEAT_CAPACITY)

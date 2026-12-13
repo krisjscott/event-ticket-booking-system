@@ -3,11 +3,11 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_serializer
 
 from app.models.event import ensure_utc
-from app.schemas.event import EventResponse
+from app.schemas.event import EventResponse, MAX_SEAT_CAPACITY
 
 
 class BookTicketsRequest(BaseModel):
-    tickets: StrictInt = Field(ge=1)
+    tickets: StrictInt = Field(ge=1, le=MAX_SEAT_CAPACITY)
 
 
 class BookingResponse(BaseModel):

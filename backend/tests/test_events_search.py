@@ -109,3 +109,17 @@ def test_search_rejects_invalid_dates_and_invalid_price_bounds(client: TestClien
         params={"minPrice": "2000", "maxPrice": "500"},
     )
     assert inverted_price_response.status_code == 400
+
+
+def test_search_escapes_sql_wildcards_and_rejects_price_overflow(
+    client: TestClient,
+    admin_headers: dict[str, str],
+) -> None:
+    seed_search_catalogue(client, admin_headers)
+
+    percent_wildcard_response = client.get("/api/events/search", params={"name": "%"})
+    assert percent_wildcard_response.status_code == 200
+    assert percent_wildcard_response.json() == []
+
+    overflow_price_response = client.get("/api/events/search", params={"maxPrice": "1e40"})
+    assert overflow_price_response.status_code == 400

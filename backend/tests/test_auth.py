@@ -224,3 +224,16 @@ def test_require_admin_rejects_regular_user_and_allows_admin(db_session: Session
 
     verified_admin = require_admin(current_user=admin_user)
     assert verified_admin.email == "admin@example.com"
+
+
+def test_register_rejects_multibyte_password_exceeding_72_utf8_bytes(client: TestClient) -> None:
+    multibyte_password = "₹" * 30
+    response = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Neha Kulkarni",
+            "email": "neha@example.com",
+            "password": multibyte_password,
+        },
+    )
+    assert response.status_code == 400

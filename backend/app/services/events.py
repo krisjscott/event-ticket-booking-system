@@ -7,7 +7,13 @@ from sqlalchemy.orm import Session
 
 from app.errors import BadRequestError, ConflictError, NotFoundError
 from app.models.event import Event, ensure_utc
-from app.schemas.event import AddSeatsRequest, EventCreateRequest, EventUpdateRequest
+from app.schemas.event import (
+    AddSeatsRequest,
+    EventCreateRequest,
+    EventUpdateRequest,
+    MAX_SEAT_CAPACITY,
+    MAX_TICKET_PRICE,
+)
 
 
 @dataclass
@@ -19,6 +25,14 @@ class EventSearchFilters:
     to_text: str | None = None
     min_price_text: str | None = None
     max_price_text: str | None = None
+
+
+def escape_like_pattern(raw_term: str) -> str:
+    return (
+        raw_term.replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    )
 
 
 def parse_search_datetime(raw_value: str, parameter_name: str, is_end_bound: bool = False) -> datetime:
@@ -49,12 +63,19 @@ def parse_search_price(raw_value: str, parameter_name: str) -> Decimal:
             message=f"Invalid decimal price for '{parameter_name}'.",
         ) from error
 
-    if not amount.is_finite() or amount < Decimal("0.00"):
+    if not amount.is_finite() or amount < Decimal("0.00") or amount > MAX_TICKET_PRICE:
         raise BadRequestError(
             code="INVALID_PRICE_FILTER",
-            message=f"Price filter '{parameter_name}' must be zero or greater.",
+            message=f"Price filter '{parameter_name}' must be between 0 and {MAX_TICKET_PRICE}.",
         )
-    return amount.quantize(Decimal("0.01"))
+
+    try:
+        return amount.quantize(Decimal("0.01"))
+    except InvalidOperation as error:
+        raise BadRequestError(
+            code="INVALID_PRICE_FILTER",
+            message=f"Price filter '{parameter_name}' exceeds supported decimal precision.",
+        ) from error
 
 
 def get_event_or_404(session: Session, event_id: int) -> Event:
@@ -122,10 +143,12 @@ def search_upcoming_events(session: Session, filters: EventSearchFilters) -> lis
     query = select(Event).where(Event.starts_at > now)
 
     if filters.name and filters.name.strip():
-        query = query.where(Event.name.ilike(f"%{filters.name.strip()}%"))
+        escaped_name = escape_like_pattern(filters.name.strip())
+        query = query.where(Event.name.ilike(f"%{escaped_name}%", escape="\\"))
 
     if filters.venue and filters.venue.strip():
-        query = query.where(Event.venue.ilike(f"%{filters.venue.strip()}%"))
+        escaped_venue = escape_like_pattern(filters.venue.strip())
+        query = query.where(Event.venue.ilike(f"%{escaped_venue}%", escape="\\"))
 
     if filters.category and filters.category.strip():
         query = query.where(Event.category == filters.category.strip().lower())
@@ -198,8 +221,14 @@ def update_event(session: Session, event_id: int, request_data: EventUpdateReque
 
     if request_data.seats_available is not None:
         seat_difference = request_data.seats_available - event.seats_available
+        proposed_total = max(request_data.seats_available, event.seats_total + seat_difference)
+        if proposed_total > MAX_SEAT_CAPACITY:
+            raise BadRequestError(
+                code="SEAT_CAPACITY_EXCEEDED",
+                message=f"Total seat capacity cannot exceed {MAX_SEAT_CAPACITY}.",
+            )
         event.seats_available = request_data.seats_available
-        event.seats_total = max(request_data.seats_available, event.seats_total + seat_difference)
+        event.seats_total = proposed_total
 
     try:
         session.commit()
@@ -215,7 +244,13 @@ def update_event(session: Session, event_id: int, request_data: EventUpdateReque
 
 
 def add_seats_to_event(session: Session, event_id: int, request_data: AddSeatsRequest) -> Event:
-    get_event_or_404(session=session, event_id=event_id)
+    event = get_event_or_404(session=session, event_id=event_id)
+    if event.seats_total + request_data.seats > MAX_SEAT_CAPACITY:
+        raise BadRequestError(
+            code="SEAT_CAPACITY_EXCEEDED",
+            message=f"Total seat capacity cannot exceed {MAX_SEAT_CAPACITY}.",
+        )
+
     now = datetime.now(timezone.utc)
     statement = (
         update(Event)

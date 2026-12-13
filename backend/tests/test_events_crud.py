@@ -368,3 +368,60 @@ def test_admin_can_delete_unbooked_event(
 
     second_delete_response = client.delete(f"/api/events/{event_id}", headers=admin_headers)
     assert second_delete_response.status_code == 404
+
+
+def test_event_and_seat_endpoints_reject_numeric_overflow_values(
+    client: TestClient,
+    admin_headers: dict[str, str],
+) -> None:
+    huge_price_response = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "code": "OVF-01",
+            "name": "Overflow Price Show",
+            "venue": "Main Arena",
+            "category": "concert",
+            "dateTime": future_iso(5),
+            "ticketPrice": 1e35,
+            "seatsAvailable": 100,
+        },
+    )
+    assert huge_price_response.status_code == 400
+
+    huge_seats_response = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "code": "OVF-02",
+            "name": "Overflow Seats Show",
+            "venue": "Main Arena",
+            "category": "concert",
+            "dateTime": future_iso(5),
+            "ticketPrice": 500,
+            "seatsAvailable": 10**25,
+        },
+    )
+    assert huge_seats_response.status_code == 400
+
+    valid_event = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "code": "OVF-03",
+            "name": "Bounded Capacity Show",
+            "venue": "Main Arena",
+            "category": "concert",
+            "dateTime": future_iso(5),
+            "ticketPrice": 500,
+            "seatsAvailable": 999_990,
+        },
+    ).json()
+
+    cumulative_overflow_response = client.post(
+        f"/api/events/{valid_event['id']}/add-seats",
+        headers=admin_headers,
+        json={"seats": 50},
+    )
+    assert cumulative_overflow_response.status_code == 400
+    assert cumulative_overflow_response.json()["error"]["code"] == "SEAT_CAPACITY_EXCEEDED"
