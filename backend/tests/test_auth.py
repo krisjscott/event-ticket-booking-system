@@ -80,3 +80,59 @@ def test_register_rejects_short_password_and_invalid_email(client: TestClient) -
     )
     assert bad_email_response.status_code == 400
     assert bad_email_response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_login_returns_token_and_user_for_valid_credentials(client: TestClient) -> None:
+    client.post(
+        "/api/auth/register",
+        json={
+            "name": "Meera Joshi",
+            "email": "meera@example.com",
+            "password": "Password123!",
+        },
+    )
+
+    login_response = client.post(
+        "/api/auth/login",
+        json={
+            "email": "MEERA@example.com",
+            "password": "Password123!",
+        },
+    )
+
+    assert login_response.status_code == 200
+    body = login_response.json()
+    assert isinstance(body["token"], str)
+    assert body["user"]["email"] == "meera@example.com"
+    assert body["user"]["name"] == "Meera Joshi"
+
+
+def test_login_returns_same_401_error_for_wrong_password_and_unknown_email(client: TestClient) -> None:
+    client.post(
+        "/api/auth/register",
+        json={
+            "name": "Kabir Singh",
+            "email": "kabir@example.com",
+            "password": "Password123!",
+        },
+    )
+
+    wrong_password_response = client.post(
+        "/api/auth/login",
+        json={
+            "email": "kabir@example.com",
+            "password": "WrongPassword999!",
+        },
+    )
+    unknown_email_response = client.post(
+        "/api/auth/login",
+        json={
+            "email": "nobody@example.com",
+            "password": "Password123!",
+        },
+    )
+
+    assert wrong_password_response.status_code == 401
+    assert unknown_email_response.status_code == 401
+    assert wrong_password_response.json()["error"] == unknown_email_response.json()["error"]
+    assert wrong_password_response.json()["error"]["code"] == "INVALID_CREDENTIALS"
