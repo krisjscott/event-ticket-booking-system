@@ -136,3 +136,91 @@ def test_login_returns_same_401_error_for_wrong_password_and_unknown_email(clien
     assert unknown_email_response.status_code == 401
     assert wrong_password_response.json()["error"] == unknown_email_response.json()["error"]
     assert wrong_password_response.json()["error"]["code"] == "INVALID_CREDENTIALS"
+
+
+def test_current_user_route_rejects_missing_invalid_or_expired_token(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    from datetime import timedelta
+    from app.models.user import User, UserRole
+    from app.security import create_access_token, hash_password
+
+    user = User(
+        name="Ananya Rao",
+        email="ananya@example.com",
+        password_hash=hash_password("Password123!"),
+        role=UserRole.USER.value,
+    )
+    db_session.add(user)
+    db_session.commit()
+    db_session.refresh(user)
+
+    missing_token_response = client.get("/api/auth/me")
+    assert missing_token_response.status_code == 401
+
+    invalid_token_response = client.get(
+        "/api/auth/me",
+        headers={"Authorization": "Bearer invalid.token.value"},
+    )
+    assert invalid_token_response.status_code == 401
+
+    expired_token = create_access_token(
+        user_id=user.id,
+        role=user.role,
+        expires_delta=timedelta(seconds=-10),
+    )
+    expired_token_response = client.get(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {expired_token}"},
+    )
+    assert expired_token_response.status_code == 401
+
+
+def test_current_user_route_returns_authenticated_user(client: TestClient) -> None:
+    register_response = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Vikram Malhotra",
+            "email": "vikram@example.com",
+            "password": "Password123!",
+        },
+    )
+    token = register_response.json()["token"]
+
+    profile_response = client.get(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert profile_response.status_code == 200
+    assert profile_response.json()["email"] == "vikram@example.com"
+    assert profile_response.json()["role"] == "USER"
+
+
+def test_require_admin_rejects_regular_user_and_allows_admin(db_session: Session) -> None:
+    import pytest
+    from app.errors import ForbiddenError
+    from app.models.user import User, UserRole
+    from app.security import hash_password, require_admin
+
+    regular_user = User(
+        name="Regular Member",
+        email="member@example.com",
+        password_hash=hash_password("Password123!"),
+        role=UserRole.USER.value,
+    )
+    admin_user = User(
+        name="Site Admin",
+        email="admin@example.com",
+        password_hash=hash_password("Password123!"),
+        role=UserRole.ADMIN.value,
+    )
+    db_session.add_all([regular_user, admin_user])
+    db_session.commit()
+
+    with pytest.raises(ForbiddenError):
+        require_admin(current_user=regular_user)
+
+    verified_admin = require_admin(current_user=admin_user)
+    assert verified_admin.email == "admin@example.com"
