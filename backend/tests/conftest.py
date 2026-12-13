@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.database import Base, build_engine, get_db
 from app.main import create_app
+import app.models
 
 
 @pytest.fixture()
