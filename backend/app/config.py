@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     jwt_secret: str = "dev-secret-key-replace-in-production-32chars"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 1440
+    bcrypt_rounds: int = 12
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     model_config = SettingsConfigDict(

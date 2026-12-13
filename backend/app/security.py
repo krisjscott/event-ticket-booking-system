@@ -16,7 +16,8 @@ bearer_scheme = HTTPBearer(auto_error=False)
 
 def hash_password(plain_password: str) -> str:
     password_bytes = plain_password.encode("utf-8")
-    hashed_bytes = bcrypt.hashpw(password_bytes, bcrypt.gensalt())
+    salt = bcrypt.gensalt(rounds=get_settings().bcrypt_rounds)
+    hashed_bytes = bcrypt.hashpw(password_bytes, salt)
     return hashed_bytes.decode("utf-8")
 
 
