@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <rect width="32" height="32" rx="7" fill="#C2410C" />
+  <g transform="translate(4 4)">
+    <path
+      stroke="#FFFFFF"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="M16.5 6v.75m0 3v.75m0 3v.75m0 3V18M3.375 5.25h17.25c.621 0 1.125.504 1.125 1.125v3.026a2.999 2.999 0 010 5.198v3.026c0 .621-.504 1.125-1.125 1.125H3.375c-.621 0-1.125-.504-1.125-1.125v-3.026a2.999 2.999 0 010-5.198V6.375c0-.621.504-1.125 1.125-1.125z"
+    />
+  </g>
+</svg>
