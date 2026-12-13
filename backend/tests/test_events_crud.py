@@ -128,3 +128,102 @@ def test_create_event_rejects_fractional_seats_and_negative_price(
         },
     )
     assert negative_price_response.status_code == 400
+
+
+def test_public_list_events_returns_only_upcoming_events_sorted_soonest_first(
+    client: TestClient,
+    admin_headers: dict[str, str],
+) -> None:
+    past_time = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    later_future_time = future_iso(20)
+    sooner_future_time = future_iso(3)
+
+    client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "code": "PAST-01",
+            "name": "Last Week Music Night",
+            "venue": "NCPA, Mumbai",
+            "category": "concert",
+            "dateTime": past_time,
+            "ticketPrice": 800,
+            "seatsAvailable": 40,
+        },
+    )
+    client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "code": "FUT-LATER",
+            "name": "Next Month Tech Expo",
+            "venue": "BIEC, Bengaluru",
+            "category": "conference",
+            "dateTime": later_future_time,
+            "ticketPrice": 1200,
+            "seatsAvailable": 150,
+        },
+    )
+    client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "code": "FUT-SOON",
+            "name": "This Weekend Standup Special",
+            "venue": "Habitat, Mumbai",
+            "category": "comedy",
+            "dateTime": sooner_future_time,
+            "ticketPrice": 599,
+            "seatsAvailable": 80,
+        },
+    )
+
+    public_response = client.get("/api/events")
+
+    assert public_response.status_code == 200
+    returned_codes = [item["code"] for item in public_response.json()]
+    assert returned_codes == ["FUT-SOON", "FUT-LATER"]
+
+
+def test_admin_list_events_returns_both_past_and_upcoming_events(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    user_headers: dict[str, str],
+) -> None:
+    past_time = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
+    upcoming_time = future_iso(8)
+
+    client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "code": "OLD-EVT",
+            "name": "Archived Theatre Night",
+            "venue": "Ranga Shankara, Bengaluru",
+            "category": "theatre",
+            "dateTime": past_time,
+            "ticketPrice": 450,
+            "seatsAvailable": 20,
+        },
+    )
+    client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "code": "NEW-EVT",
+            "name": "Upcoming Rock Fest",
+            "venue": "Palace Grounds, Bengaluru",
+            "category": "concert",
+            "dateTime": upcoming_time,
+            "ticketPrice": 1800,
+            "seatsAvailable": 500,
+        },
+    )
+
+    assert client.get("/api/events/admin").status_code == 401
+    assert client.get("/api/events/admin", headers=user_headers).status_code == 403
+
+    admin_response = client.get("/api/events/admin", headers=admin_headers)
+    assert admin_response.status_code == 200
+    returned_codes = [item["code"] for item in admin_response.json()]
+    assert returned_codes == ["NEW-EVT", "OLD-EVT"]
