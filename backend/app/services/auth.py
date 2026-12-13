@@ -2,10 +2,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.errors import ConflictError
+from app.errors import ConflictError, UnauthorizedError
 from app.models.user import User, UserRole
-from app.schemas.auth import AuthResponse, RegisterRequest, UserResponse
-from app.security import create_access_token, hash_password
+from app.schemas.auth import AuthResponse, LoginRequest, RegisterRequest, UserResponse
+from app.security import create_access_token, hash_password, verify_password
 
 
 def register_user(session: Session, request_data: RegisterRequest) -> AuthResponse:
@@ -36,3 +36,20 @@ def register_user(session: Session, request_data: RegisterRequest) -> AuthRespon
     session.refresh(new_user)
     token = create_access_token(user_id=new_user.id, role=new_user.role)
     return AuthResponse(token=token, user=UserResponse.model_validate(new_user))
+
+
+def login_user(session: Session, request_data: LoginRequest) -> AuthResponse:
+    clean_email = request_data.email.strip().lower()
+    user = session.scalar(select(User).where(User.email == clean_email))
+    invalid_credentials_error = UnauthorizedError(
+        code="INVALID_CREDENTIALS",
+        message="Invalid email or password.",
+    )
+    if user is None:
+        raise invalid_credentials_error
+
+    if not verify_password(request_data.password, user.password_hash):
+        raise invalid_credentials_error
+
+    token = create_access_token(user_id=user.id, role=user.role)
+    return AuthResponse(token=token, user=UserResponse.model_validate(user))
