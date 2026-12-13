@@ -227,3 +227,144 @@ def test_admin_list_events_returns_both_past_and_upcoming_events(
     assert admin_response.status_code == 200
     returned_codes = [item["code"] for item in admin_response.json()]
     assert returned_codes == ["NEW-EVT", "OLD-EVT"]
+
+
+def test_admin_can_update_event_and_duplicate_code_on_update_is_rejected(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    user_headers: dict[str, str],
+) -> None:
+    first_event = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "code": "UPD-100",
+            "name": "Original Jazz Night",
+            "venue": "Blue Frog, Mumbai",
+            "category": "concert",
+            "dateTime": future_iso(9),
+            "ticketPrice": 950,
+            "seatsAvailable": 60,
+        },
+    ).json()
+
+    client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "code": "UPD-200",
+            "name": "Second Jazz Night",
+            "venue": "Piano Man, Delhi",
+            "category": "concert",
+            "dateTime": future_iso(11),
+            "ticketPrice": 1100,
+            "seatsAvailable": 75,
+        },
+    )
+
+    forbidden_update = client.put(
+        f"/api/events/{first_event['id']}",
+        headers=user_headers,
+        json={"name": "Unauthorized Rename"},
+    )
+    assert forbidden_update.status_code == 403
+
+    same_code_update = client.put(
+        f"/api/events/{first_event['id']}",
+        headers=admin_headers,
+        json={
+            "code": " upd-100 ",
+            "name": "Updated Midnight Jazz Night",
+            "ticketPrice": 1250.75,
+        },
+    )
+    assert same_code_update.status_code == 200
+    assert same_code_update.json()["name"] == "Updated Midnight Jazz Night"
+    assert same_code_update.json()["ticketPrice"] == 1250.75
+
+    colliding_code_update = client.put(
+        f"/api/events/{first_event['id']}",
+        headers=admin_headers,
+        json={"code": "upd-200"},
+    )
+    assert colliding_code_update.status_code == 409
+    assert colliding_code_update.json()["error"]["code"] == "DUPLICATE_EVENT_CODE"
+
+    unknown_update = client.put(
+        "/api/events/99999",
+        headers=admin_headers,
+        json={"name": "Missing Event"},
+    )
+    assert unknown_update.status_code == 404
+
+
+def test_admin_can_add_seats_and_invalid_seat_counts_are_rejected(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    user_headers: dict[str, str],
+) -> None:
+    created_event = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "code": "SEAT-10",
+            "name": "Indie Film Screening",
+            "venue": "PVR Director's Cut, Delhi",
+            "category": "theatre",
+            "dateTime": future_iso(4),
+            "ticketPrice": 400,
+            "seatsAvailable": 30,
+        },
+    ).json()
+
+    event_id = created_event["id"]
+
+    assert client.post(f"/api/events/{event_id}/add-seats", json={"seats": 20}).status_code == 401
+    assert client.post(f"/api/events/{event_id}/add-seats", headers=user_headers, json={"seats": 20}).status_code == 403
+
+    for bad_seats in [0, -10, 2.5, "20"]:
+        bad_response = client.post(
+            f"/api/events/{event_id}/add-seats",
+            headers=admin_headers,
+            json={"seats": bad_seats},
+        )
+        assert bad_response.status_code == 400
+
+    valid_response = client.post(
+        f"/api/events/{event_id}/add-seats",
+        headers=admin_headers,
+        json={"seats": 50},
+    )
+    assert valid_response.status_code == 200
+    assert valid_response.json()["seatsAvailable"] == 80
+    assert valid_response.json()["seatsTotal"] == 80
+
+
+def test_admin_can_delete_unbooked_event(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    user_headers: dict[str, str],
+) -> None:
+    created_event = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "code": "DEL-10",
+            "name": "Temporary Workshop",
+            "venue": "WeWork Galaxy, Bengaluru",
+            "category": "workshop",
+            "dateTime": future_iso(6),
+            "ticketPrice": 300,
+            "seatsAvailable": 25,
+        },
+    ).json()
+
+    event_id = created_event["id"]
+
+    assert client.delete(f"/api/events/{event_id}", headers=user_headers).status_code == 403
+
+    delete_response = client.delete(f"/api/events/{event_id}", headers=admin_headers)
+    assert delete_response.status_code == 204
+
+    second_delete_response = client.delete(f"/api/events/{event_id}", headers=admin_headers)
+    assert second_delete_response.status_code == 404
