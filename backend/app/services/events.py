@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -44,3 +45,14 @@ def create_event(session: Session, request_data: EventCreateRequest) -> Event:
 
     session.refresh(new_event)
     return new_event
+
+
+def list_upcoming_events(session: Session) -> list[Event]:
+    now = datetime.now(timezone.utc)
+    query = select(Event).where(Event.starts_at > now).order_by(Event.starts_at.asc(), Event.id.asc())
+    return list(session.scalars(query).all())
+
+
+def list_all_events_for_admin(session: Session) -> list[Event]:
+    query = select(Event).order_by(Event.starts_at.desc(), Event.id.desc())
+    return list(session.scalars(query).all())
