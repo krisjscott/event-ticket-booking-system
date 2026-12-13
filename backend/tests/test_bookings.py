@@ -147,3 +147,86 @@ def test_deleting_event_with_existing_booking_returns_409(
     delete_response = client.delete(f"/api/events/{event['id']}", headers=admin_headers)
     assert delete_response.status_code == 409
     assert delete_response.json()["error"]["code"] == "EVENT_HAS_BOOKINGS"
+
+
+def test_my_bookings_returns_only_logged_in_users_bookings_newest_first(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    user_headers: dict[str, str],
+    second_user_headers: dict[str, str],
+) -> None:
+    first_event = create_sample_event(client, admin_headers, code="MINE-01", ticket_price=300, seats_available=20)
+    second_event = create_sample_event(client, admin_headers, code="MINE-02", ticket_price=600, seats_available=20)
+
+    client.post(f"/api/events/{first_event['id']}/book", headers=user_headers, json={"tickets": 1})
+    client.post(f"/api/events/{second_event['id']}/book", headers=user_headers, json={"tickets": 2})
+    client.post(f"/api/events/{first_event['id']}/book", headers=second_user_headers, json={"tickets": 4})
+
+    assert client.get("/api/bookings/me").status_code == 401
+
+    first_user_bookings = client.get("/api/bookings/me", headers=user_headers)
+    assert first_user_bookings.status_code == 200
+    first_user_items = first_user_bookings.json()
+    assert len(first_user_items) == 2
+    assert [item["event"]["code"] for item in first_user_items] == ["MINE-02", "MINE-01"]
+    assert [item["totalPrice"] for item in first_user_items] == [1200.0, 300.0]
+
+    second_user_bookings = client.get("/api/bookings/me", headers=second_user_headers)
+    assert second_user_bookings.status_code == 200
+    second_user_items = second_user_bookings.json()
+    assert len(second_user_items) == 1
+    assert second_user_items[0]["tickets"] == 4
+
+
+def test_concurrent_bookings_for_limited_seats_never_oversell(
+    client: TestClient,
+    test_engine,
+    regular_user,
+    admin_headers: dict[str, str],
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    from sqlalchemy.orm import sessionmaker
+    from app.errors import BadRequestError
+    from app.models.event import Event
+    from app.schemas.booking import BookTicketsRequest
+    from app.services.bookings import book_tickets
+
+    event = create_sample_event(client, admin_headers, code="RACE-01", seats_available=2)
+    session_factory = sessionmaker(
+        bind=test_engine,
+        autoflush=False,
+        autocommit=False,
+        expire_on_commit=False,
+    )
+    start_barrier = threading.Barrier(6)
+
+    def attempt_single_booking() -> str:
+        worker_session = session_factory()
+        try:
+            start_barrier.wait(timeout=5.0)
+            book_tickets(
+                session=worker_session,
+                current_user=regular_user,
+                event_id=event["id"],
+                request_data=BookTicketsRequest(tickets=1),
+            )
+            return "BOOKED"
+        except BadRequestError as error:
+            return error.code
+        finally:
+            worker_session.close()
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        outcomes = list(pool.map(lambda _index: attempt_single_booking(), range(6)))
+
+    assert outcomes.count("BOOKED") == 2
+    assert outcomes.count("INSUFFICIENT_SEATS") == 4
+
+    check_session = session_factory()
+    try:
+        final_event = check_session.get(Event, event["id"])
+        assert final_event is not None
+        assert final_event.seats_available == 0
+    finally:
+        check_session.close()
