@@ -1,0 +1,130 @@
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+
+def future_iso(days_ahead: int = 7) -> str:
+    future_time = datetime.now(timezone.utc) + timedelta(days=days_ahead)
+    return future_time.isoformat()
+
+
+def test_admin_can_create_event_with_normalized_code_and_decimal_price(
+    client: TestClient,
+    db_session: Session,
+    admin_headers: dict[str, str],
+) -> None:
+    from app.models.event import Event
+
+    response = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "code": "  evt-101  ",
+            "name": "Arijit Singh Live Arena Tour",
+            "venue": "DY Patil Stadium, Mumbai",
+            "category": "concert",
+            "dateTime": future_iso(10),
+            "ticketPrice": 1499.50,
+            "seatsAvailable": 250,
+        },
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["code"] == "EVT-101"
+    assert body["name"] == "Arijit Singh Live Arena Tour"
+    assert body["venue"] == "DY Patil Stadium, Mumbai"
+    assert body["category"] == "concert"
+    assert body["ticketPrice"] == 1499.5
+    assert body["seatsAvailable"] == 250
+    assert body["seatsTotal"] == 250
+
+    saved_event = db_session.scalar(select(Event).where(Event.code == "EVT-101"))
+    assert saved_event is not None
+    assert isinstance(saved_event.ticket_price, Decimal)
+    assert saved_event.ticket_price == Decimal("1499.50")
+
+
+def test_create_event_rejects_duplicate_code_case_insensitively(
+    client: TestClient,
+    admin_headers: dict[str, str],
+) -> None:
+    payload = {
+        "code": "CONF-2027",
+        "name": "PyCon India Summit",
+        "venue": "NIMHANS Convention Centre, Bengaluru",
+        "category": "conference",
+        "dateTime": future_iso(14),
+        "ticketPrice": 2500,
+        "seatsAvailable": 300,
+    }
+    first_response = client.post("/api/events", headers=admin_headers, json=payload)
+    assert first_response.status_code == 201
+
+    duplicate_payload = {
+        **payload,
+        "code": " conf-2027 ",
+        "name": "Another Tech Conference",
+    }
+    duplicate_response = client.post("/api/events", headers=admin_headers, json=duplicate_payload)
+
+    assert duplicate_response.status_code == 409
+    assert duplicate_response.json()["error"]["code"] == "DUPLICATE_EVENT_CODE"
+
+
+def test_create_event_requires_admin_role(
+    client: TestClient,
+    user_headers: dict[str, str],
+) -> None:
+    payload = {
+        "code": "SPT-500",
+        "name": "IPL Finals Watch Party",
+        "venue": "Wankhede Stadium, Mumbai",
+        "category": "sports",
+        "dateTime": future_iso(5),
+        "ticketPrice": 999,
+        "seatsAvailable": 100,
+    }
+
+    unauthenticated_response = client.post("/api/events", json=payload)
+    assert unauthenticated_response.status_code == 401
+
+    regular_user_response = client.post("/api/events", headers=user_headers, json=payload)
+    assert regular_user_response.status_code == 403
+
+
+def test_create_event_rejects_fractional_seats_and_negative_price(
+    client: TestClient,
+    admin_headers: dict[str, str],
+) -> None:
+    fractional_seats_response = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "code": "THT-10",
+            "name": "Hamlet Stage Play",
+            "venue": "Prithvi Theatre, Mumbai",
+            "category": "theatre",
+            "dateTime": future_iso(6),
+            "ticketPrice": 750,
+            "seatsAvailable": 12.5,
+        },
+    )
+    assert fractional_seats_response.status_code == 400
+
+    negative_price_response = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "code": "THT-11",
+            "name": "Hamlet Stage Play",
+            "venue": "Prithvi Theatre, Mumbai",
+            "category": "theatre",
+            "dateTime": future_iso(6),
+            "ticketPrice": -100,
+            "seatsAvailable": 50,
+        },
+    )
+    assert negative_price_response.status_code == 400
